@@ -130,7 +130,7 @@ p { margin: 0; }
 .sync.ok i { background: var(--ok); }
 .sync.busy i { background: var(--warn); }
 .sync.err i { background: var(--danger); }
-.factor-tag { font-size: .72rem; font-weight: 800; color: var(--accent-strong); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
+.ls-tag { font-size: .72rem; font-weight: 800; color: var(--accent-strong); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
 
 /* Pills & Chips */
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .82rem; font-weight: 700; background: var(--surface-2); color: var(--fg-2); white-space: nowrap; }
@@ -373,7 +373,8 @@ const STORE_KEY = 'lehrkraft-zeiterfassung-v1';
 /* OneDrive: Anwendungs-ID (Client-ID) der App-Registrierung in Microsoft Entra.
    Leer lassen, dann kann die ID in der App unter „Mehr → Erweitert“ eingetragen werden. */
 const ONEDRIVE_CLIENT_ID = '';
-const DEFAULT_FACTOR = 1.6;
+/* Gegenzurechnende Schulstunden: eine Schulstunde zählt 40/26 Zeitstunden (26 Stunden Deputat = 40 h Arbeitszeit) */
+const LESSON_MIN = 40 / 26 * 60;
 
 /* Vorgegebene Labels = Kategorien der Verrechnungsstunden (Rückseite des Schulformulars) */
 const PRESET_LABELS = [
@@ -422,7 +423,7 @@ const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + 
 const fromMin = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const dur = (e) => { let d = toMin(e.end) - toMin(e.start); if (d < 0) d += 1440; return d; };
-const fmtDur = (min) => `${Math.floor(min / 60)}:${pad(Math.round(min % 60))} h`;
+const fmtDur = (min) => { const m = Math.round(min); return `${Math.floor(m / 60)}:${pad(m % 60)} h`; };
 const fmtDec = (min, digits = 2) => (min / 60).toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: digits });
 const fmtDate = (s) => { const d = pd(s); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
 const fmtDateShort = (s) => { const d = pd(s); return `${d.getDate()}.${d.getMonth() + 1}.`; };
@@ -470,7 +471,6 @@ function defaults() {
     freeDays: [],      // eigene freie Tage [{id, from, to, name}]
     onboarded: false,
     welcomed: false,
-    factor: DEFAULT_FACTOR,
     teacher: '',       // Name für das Verrechnungsstunden-Formular
     exportPrefs: null, // zuletzt gewählte Export-Optionen (nur lokal)
     del: {},           // Löschmarken für den Abgleich {id: Zeitpunkt}
@@ -502,7 +502,7 @@ function persist() {
 /* Änderungsverfolgung für den Abgleich: Jede Speicherung vergleicht mit dem letzten Stand
    und versieht geänderte Einträge mit einem Zeitstempel bzw. gelöschte mit einer Löschmarke. */
 const SYNC_COLLS = ['entries', 'slots', 'labels', 'freeDays'];
-const SETTINGS_KEYS = ['state', 'periods', 'plan', 'factor', 'teacher'];
+const SETTINGS_KEYS = ['state', 'periods', 'plan', 'teacher'];
 let snap = null;
 const strip = (x) => { const { u, ...r } = x; return JSON.stringify(r); };
 function takeSnap() {
@@ -548,10 +548,11 @@ takeSnap();
   if (changed) { stamp(); persist(); }
 })();
 
-/* Faktor: angerechnete Zeit eines Eintrags */
-const factorVal = () => (S.factor > 0 ? S.factor : DEFAULT_FACTOR);
-const fmtFactor = () => factorVal().toLocaleString('de-DE');
-const cnt = (e) => dur(e) * (e.f ? factorVal() : 1);
+/* Angerechnete Zeit eines Eintrags: Dauer minus gegengerechnete Schulstunden, nie unter null */
+const lessonMin = (e) => (+e.ls > 0 ? +e.ls : 0) * LESSON_MIN;
+const cnt = (e) => Math.max(0, dur(e) - lessonMin(e));
+const fmtNum = (n) => (+n).toLocaleString('de-DE', { maximumFractionDigits: 2 });
+const fmtLs = (n) => `${fmtNum(n)} ${+n === 1 ? 'Schulstunde' : 'Schulstunden'}`;
 
 /* ---------- Labels ---------- */
 const labelById = (id) => S.labels.find((l) => l.id === id) || { id, name: 'Unbekannt', color: '#8a8a8a' };
@@ -676,7 +677,7 @@ function generatePlan(from, to, forAuto = false) {
     for (const s of slots) {
       const key = `${s.id}|${d}`;
       if (existing.has(key) || skip.has(key)) continue;
-      const e = { id: uid(), date: d, start: s.start, end: s.end, labelId: s.labelId, note: s.title || '', source: 'plan', planKey: key, f: !!s.f };
+      const e = { id: uid(), date: d, start: s.start, end: s.end, labelId: s.labelId, note: s.title || '', source: 'plan', planKey: key };
       S.entries.push(e); created.push(e.id); existing.add(key);
     }
   }
@@ -712,7 +713,6 @@ const ui = {
   tab: 'heute',
   startDirty: false, endDirty: false, startVal: '', endVal: '',
   timerLabel: defaultLabelId(),
-  timerF: false,
   weekOff: 0,
   planDay: Math.min(Math.max(wd(today()), 1), 5),
   rep: { mode: 'week', off: 0, from: '', to: '', labels: null, sel: -1 },
@@ -746,7 +746,7 @@ function entryRow(e, showDate = false) {
     <span class="time">${showDate ? fmtDateShort(e.date) + ' ' : ''}${e.start}–${e.end}</span>
     <span class="meta"><span class="lbl"><span class="dot" style="background:${esc(l.color)}"></span><span>${esc(l.name)}</span></span>
       ${e.note ? `<span class="note">${esc(e.note)}</span>` : ''}</span>
-    <span class="dur">${e.source === 'plan' ? ICON.cal : ''}${e.f ? `<span class="factor-tag" title="${fmtDur(dur(e))} × ${fmtFactor()}">×${fmtFactor()}</span>` : ''}${fmtDur(cnt(e))}</span></button>`;
+    <span class="dur">${e.source === 'plan' ? ICON.cal : ''}${+e.ls > 0 ? `<span class="ls-tag" title="${fmtDur(dur(e))} abzüglich ${fmtLs(e.ls)}">−${fmtNum(e.ls)} UStd</span>` : ''}${fmtDur(cnt(e))}</span></button>`;
 }
 const entriesOn = (d) => S.entries.filter((e) => e.date === d).sort((a, b) => a.start.localeCompare(b.start));
 const sumMin = (list) => list.reduce((a, e) => a + cnt(e), 0);
@@ -774,7 +774,6 @@ function viewHeute() {
       <div class="section-head"><p class="eyebrow">Neue Zeit erfassen</p></div>
       ${labelChips(ui.timerLabel, 'data-a="timerLabel"')}
       ${timeField('start', 'Beginn', ui.startDirty)}
-      ${factorSwitch('t-f', ui.timerF, 'data-c="timerF"')}
       <label class="f" for="t-note"><span>Notiz <span class="muted">(optional)</span></span>
         <input type="text" id="t-note" placeholder="z. B. Klassenarbeit 8b" autocomplete="off"></label>
       <button type="button" class="btn primary big block" data-a="startTimer" id="t-startbtn">${ICON.play}<span>Jetzt starten</span></button>
@@ -788,7 +787,6 @@ function viewHeute() {
       <div class="since"><label for="t-runstart" class="muted">Begonnen ${sd !== t ? 'am ' + fmtDateShort(sd) + ' ' : ''}um</label>
         <input type="time" id="t-runstart" value="${st}"></div>
       ${labelChips(run.labelId, 'data-a="runLabel"', false)}
-      ${factorSwitch('t-runf', !!run.f, 'data-c="runF"')}
       ${run.note ? `<p class="muted small">Notiz: ${esc(run.note)}</p>` : ''}
       ${timeField('end', 'Ende', ui.endDirty)}
       <button type="button" class="btn primary big block" data-a="stopTimer" id="t-stopbtn">${ICON.stop}<span>Jetzt beenden</span></button>
@@ -821,10 +819,6 @@ function viewHeute() {
       <div class="stat"><span class="eyebrow">Diese Woche</span><b>${fmtDur(sumMin(week))}</b><span class="muted small">${week.length} Einträge</span></div>
       <div class="stat"><span class="eyebrow">${MONTHS[pd(t).getMonth()]}</span><b>${fmtDur(sumMin(monthList))}</b><span class="muted small">${monthList.length} Einträge</span></div>
     </section>`;
-}
-function factorSwitch(id, on, attr) {
-  return `<label class="switch" for="${id}"><span><b>Faktor ${fmtFactor()} anrechnen</b><br><span class="muted small">Zeit wird mit ${fmtFactor()} multipliziert</span></span>
-    <input type="checkbox" id="${id}" ${attr} ${on ? 'checked' : ''}></label>`;
 }
 function timeField(which, label, dirty) {
   return `<div class="tf">
@@ -933,7 +927,7 @@ function viewPlan() {
           <span class="per num">${periodName(s)}</span>
           <span class="meta" style="min-width:0;display:grid;gap:2px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title || l.name)}</b>
             <span class="row small" style="gap:6px;flex-wrap:nowrap"><span class="dot" style="background:${esc(l.color)}"></span><span class="muted">${esc(l.name)}</span></span>${validity}</span>
-          <span class="num muted small">${s.f ? `<span class="factor-tag">×${fmtFactor()}</span> ` : ''}${fmtDur(dur(s))}</span></button>`;
+          <span class="num muted small">${fmtDur(dur(s))}</span></button>`;
       }).join('') : '<p class="empty">Keine festen Stunden an diesem Tag.</p>'}</div>
       <button class="btn primary block" data-a="newSlot">${ICON.plus}<span>Stunde hinzufügen</span></button>
     </section>`;
@@ -1003,7 +997,8 @@ function viewAuswertung() {
   const order = perLabel.map((p) => p.l.id);
   const ustdList = list.filter((e) => e.labelId === 'unterricht' || e.labelId === 'vertretung');
   const ustdMin = sumMin(ustdList), ustdRaw = sumRaw(ustdList);
-  const bonus = total - sumRaw(list);
+  const deducted = sumRaw(list) - total;
+  const lsSum = list.reduce((a, e) => a + (+e.ls > 0 ? +e.ls : 0), 0);
   const xEvery = Math.ceil(bk.length / 12);
   const chart = `
     <div class="chart" id="chart">
@@ -1038,7 +1033,7 @@ function viewAuswertung() {
     <section class="card">
       <div class="total"><span class="eyebrow">Arbeitszeit im Zeitraum</span><span class="big">${fmtDur(total)}</span>
         <span class="muted small num">${fmtDec(total)} Stunden · ${list.length} Einträge · ${workDays} Arbeitstage${workDays ? ` · Ø ${fmtDur(total / workDays)} pro Arbeitstag` : ''}${spanDays >= 7 ? ` · Ø ${fmtDur(total / (spanDays / 7))} pro Woche` : ''}</span>
-        ${bonus > 0 ? `<span class="small"><span class="factor-tag">×${fmtFactor()}</span> Davon ${fmtDur(bonus)} durch Faktor (ohne Faktor: ${fmtDur(total - bonus)})</span>` : ''}</div>
+        ${deducted > 0 ? `<span class="small"><span class="ls-tag">−${fmtNum(lsSum)} UStd</span> ${fmtLs(lsSum)} gegengerechnet: ${fmtDur(deducted)} bereits abgezogen (vorher ${fmtDur(total + deducted)})</span>` : ''}</div>
       ${list.length ? chart : '<p class="empty">Keine Einträge für diese Auswahl.</p>'}
     </section>
     ${perLabel.length ? `<section class="card">
@@ -1047,7 +1042,7 @@ function viewAuswertung() {
         <div class="brk-top"><span class="n"><span class="dot" style="background:${esc(p.l.color)}"></span>${esc(p.l.name)}</span>
           <span class="v">${fmtDur(p.min)} <span class="muted small">· ${total ? Math.round(p.min / total * 100) : 0} %</span></span></div>
         <div class="brk-bar"><i style="width:${total ? p.min / total * 100 : 0}%;background:${esc(p.l.color)}"></i></div>
-        <span class="muted small">${p.n} ${p.n === 1 ? 'Eintrag' : 'Einträge'}${(p.l.id === 'unterricht' || p.l.id === 'vertretung') && p.min ? ` · entspricht ${fmtDec(p.raw / 45 * 60, 1)} Unterrichtsstunden à 45 min` : ''}${p.min !== p.raw ? ` · ohne Faktor ${fmtDur(p.raw)}` : ''}</span>
+        <span class="muted small">${p.n} ${p.n === 1 ? 'Eintrag' : 'Einträge'}${(p.l.id === 'unterricht' || p.l.id === 'vertretung') && p.min ? ` · entspricht ${fmtDec(p.raw / 45 * 60, 1)} Unterrichtsstunden à 45 min` : ''}${p.min !== p.raw ? ` · vor Gegenrechnung ${fmtDur(p.raw)}` : ''}</span>
       </div>`).join('')}</div>
       ${ustdMin && perLabel.length > 1 ? `<p class="muted small">Unterricht und Vertretung zusammen: ${fmtDur(ustdMin)} (${fmtDec(ustdRaw / 45 * 60, 1)} UStd). Alles andere: ${fmtDur(total - ustdMin)}.</p>` : ''}
     </section>` : ''}
@@ -1122,13 +1117,6 @@ function viewMehr() {
     ${storageCard()}
 
     <section class="card">
-      <h2>Faktor</h2>
-      <p class="muted small">Zeiten mit gesetztem Haken „Faktor anrechnen“ werden mit diesem Wert multipliziert (Standard 1,6). Der Haken ist bei neuen Zeiten immer aus.</p>
-      <label class="f" for="set-factor">Faktor
-        <input type="text" inputmode="decimal" id="set-factor" data-c="factor" value="${fmtFactor()}"></label>
-    </section>
-
-    <section class="card">
       <h2>Labels</h2>
       <div class="list">${sortLabels(S.labels).all.map((l) => `
         <div class="set-row ${l.hidden ? 'hidden-label' : ''}"><span class="dot" style="background:${esc(l.color)};width:14px;height:14px"></span>
@@ -1194,7 +1182,7 @@ function entrySheet(entry, date) {
   const nm = roundDown5(nowMin());
   const e = entry ? { ...entry } : {
     date: date || today(), start: fromMin(nm - 60), end: fromMin(nm),
-    labelId: defaultLabelId(), note: '', source: 'manual', f: false,
+    labelId: defaultLabelId(), note: '', source: 'manual',
   };
   if (!S.labels.some((l) => l.id === e.labelId && !l.hidden) && isNew) e.labelId = visibleLabels()[0]?.id;
   const html = () => `
@@ -1208,15 +1196,27 @@ function entrySheet(entry, date) {
     <div class="row"><span class="muted small">Dauer:</span><b class="num" id="e-dur"></b><span class="grow"></span></div>
     <div class="chips" aria-label="Dauer schnell setzen">${[30, 45, 60, 90, 120, 180].map((m) => `<button type="button" class="chip" data-s="setDur" data-m="${m}" style="min-height:36px;padding:5px 12px">${m < 60 ? m + ' min' : fmtDec(m, 1) + ' h'}</button>`).join('')}</div>
     <div class="stack"><span class="tf-label">Label</span><div id="e-labels">${labelChips(e.labelId, 'data-s="label"', false)}</div></div>
-    ${factorSwitch('e-f', !!e.f, '')}
+    <div class="stack">
+      <label class="f" for="e-ls"><span>Gegenzurechnende Schulstunden <span class="muted">(optional)</span></span>
+        <input type="number" inputmode="decimal" min="0" step="1" id="e-ls" value="${+e.ls > 0 ? e.ls : ''}" placeholder="0"></label>
+      <p class="muted small">Schulstunden, die du an diesem Tag unterrichtet hättest. Jede zählt 40/26 Zeitstunden und wird abgezogen.</p>
+      <div class="banner info" id="e-calc" hidden></div>
+    </div>
     <label class="f" for="e-note">Notiz<input type="text" id="e-note" value="${esc(e.note)}" placeholder="z. B. 9c Deutsch, Elternabend …" autocomplete="off"></label>
     <div class="sheet-actions">
       ${isNew ? '<button class="btn" data-s="cancel">Abbrechen</button>' : '<button class="btn danger" data-s="delete">Löschen</button>'}
       <button class="btn primary" data-s="save">Speichern</button></div>`;
   openSheet(html(), (b) => {
     const upd = () => {
-      const s = $('#e-start', b).value, en = $('#e-end', b).value, f = $('#e-f', b).checked;
-      $('#e-dur', b).textContent = s && en ? fmtDur(dur({ start: s, end: en })) + (f ? ` × ${fmtFactor()} = ${fmtDur(cnt({ start: s, end: en, f }))}` : '') + (toMin(en) < toMin(s) ? ' (bis nach Mitternacht)' : '') : '–';
+      const s = $('#e-start', b).value, en = $('#e-end', b).value;
+      const ls = parseFloat(String($('#e-ls', b).value).replace(',', '.')) || 0;
+      $('#e-dur', b).textContent = s && en ? fmtDur(dur({ start: s, end: en })) + (toMin(en) < toMin(s) ? ' (bis nach Mitternacht)' : '') : '–';
+      const calc = $('#e-calc', b);
+      calc.hidden = !(s && en && ls > 0);
+      if (!calc.hidden) {
+        const raw = dur({ start: s, end: en }), minus = ls * LESSON_MIN, net = Math.max(0, raw - minus);
+        calc.innerHTML = `<span>${fmtDur(raw)} − ${fmtLs(ls)} × 40/26 (${fmtDur(minus)})</span><b>= angerechnet ${fmtDur(net)}</b>${raw - minus < 0 ? '<span class="small">Ein Minus wird als 0 gewertet.</span>' : ''}`;
+      }
     };
     upd();
     b.oninput = upd;
@@ -1232,7 +1232,11 @@ function entrySheet(entry, date) {
         const date = $('#e-date', b).value, start = $('#e-start', b).value, end = $('#e-end', b).value;
         if (!date || !start || !end) return toast('Bitte Datum, Beginn und Ende ausfüllen.');
         if (start === end) return toast('Beginn und Ende sind gleich.');
-        const out = { ...e, date, start, end, note: $('#e-note', b).value.trim(), f: $('#e-f', b).checked };
+        const ls = parseFloat(String($('#e-ls', b).value).replace(',', '.')) || 0;
+        if (ls < 0) return toast('Die Zahl der Schulstunden darf nicht negativ sein.');
+        const out = { ...e, date, start, end, note: $('#e-note', b).value.trim() };
+        delete out.f;
+        if (ls > 0) out.ls = Math.round(ls * 100) / 100; else delete out.ls;
         if (isNew) { out.id = uid(); S.entries.push(out); }
         else {
           const i = S.entries.findIndex((x) => x.id === entry.id);
@@ -1262,7 +1266,7 @@ function deleteEntry(id) {
 /* Stundenplan-Stunde */
 function slotSheet(slot) {
   const isNew = !slot;
-  const s = slot ? { ...slot } : { wd: ui.planDay, start: S.periods[0]?.start || '08:00', end: S.periods[0]?.end || '08:45', pFrom: 0, pTo: 0, labelId: defaultLabelId(), title: '', validFrom: '', validTo: '', f: false };
+  const s = slot ? { ...slot } : { wd: ui.planDay, start: S.periods[0]?.start || '08:00', end: S.periods[0]?.end || '08:45', pFrom: 0, pTo: 0, labelId: defaultLabelId(), title: '', validFrom: '', validTo: '' };
   const days = new Set([s.wd]);
   const perOpts = (sel) => `<option value="">frei</option>` + S.periods.map((p, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${i + 1}. (${p.start}–${p.end})</option>`).join('');
   openSheet(`
@@ -1277,7 +1281,6 @@ function slotSheet(slot) {
     </div>
     <label class="f" for="s-title">Bezeichnung<input type="text" id="s-title" value="${esc(s.title)}" placeholder="z. B. 8b Mathematik" autocomplete="off"></label>
     <div class="stack"><span class="tf-label">Label</span>${labelChips(s.labelId, 'data-s="label"', false)}</div>
-    ${factorSwitch('s-f', !!s.f, '')}
     <details><summary class="small" style="cursor:pointer;font-weight:700">Gültigkeit (z. B. nur 1. Halbjahr)</summary>
       <div class="grid2" style="margin-top:10px">
         <label class="f" for="s-vfrom">Gültig ab<input type="date" id="s-vfrom" value="${esc(s.validFrom)}"></label>
@@ -1319,7 +1322,7 @@ function slotSheet(slot) {
         const base = {
           start, end, labelId: s.labelId, title: $('#s-title', b).value.trim(),
           pFrom: pf.value === '' ? null : +pf.value, pTo: pt.value === '' ? null : +pt.value,
-          validFrom: $('#s-vfrom', b).value, validTo: $('#s-vto', b).value, f: $('#s-f', b).checked,
+          validFrom: $('#s-vfrom', b).value, validTo: $('#s-vto', b).value,
         };
         if (isNew) {
           // Automatisch erst ab heute eintragen; Vergangenes über „Zeitraum eintragen“ nachholen.
@@ -1544,6 +1547,7 @@ const FORM_LAYOUT = {
   lehrkraft: [586, 972, 1150, 1036], schuljahr: [1462, 972, 1700, 1036], monat: [1933, 972, 2330, 1036],
   rows: [1238, 1383, 1528, 1672, 1817, 1961], valueX: [1066, 2186],
   bemerkung: [330, 2330, 2195, 2635],
+  bemerkungZeilen: [2404, 2511, 2618],      // Punktlinien unter „Bemerkungen“
 };
 let pdfLibPromise = null;
 function loadPdfLib() {
@@ -1568,7 +1572,7 @@ function schoolYearOf(month) {   // "2026-10" → "2026/27"
   return `${a}/${String(a + 1).slice(2)}`;
 }
 /* Vorgänge eines Monats: ein Eintrag = ein Vorgang, oder zusammengefasst pro Tag und Label */
-function verrechnungVorgaenge(month, labelIds, group, useFactor) {
+function verrechnungVorgaenge(month, labelIds, group) {
   const sel = new Set(labelIds);
   const list = S.entries.filter((e) => e.date.slice(0, 7) === month && sel.has(e.labelId))
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
@@ -1576,21 +1580,23 @@ function verrechnungVorgaenge(month, labelIds, group, useFactor) {
   const byKey = new Map();
   for (const e of list) {
     const k = group === 'day' ? e.date + '|' + e.labelId : e.id;
-    if (!byKey.has(k)) { const v = { date: e.date, labelId: e.labelId, parts: [], notes: [], raw: 0, min: 0, factor: false }; byKey.set(k, v); out.push(v); }
+    if (!byKey.has(k)) { const v = { date: e.date, labelId: e.labelId, parts: [], notes: [], raw: 0, min: 0, ls: 0 }; byKey.set(k, v); out.push(v); }
     const v = byKey.get(k);
     v.parts.push(`${e.start}–${e.end}`);
     if (e.note && !v.notes.includes(e.note)) v.notes.push(e.note);
     v.raw += dur(e);
-    v.min += useFactor ? cnt(e) : dur(e);
-    if (useFactor && e.f) v.factor = true;
+    v.min += cnt(e);
+    v.ls += +e.ls > 0 ? +e.ls : 0;
   }
   return out.map((v) => {
     const l = labelById(v.labelId);
-    const umfang = `${v.parts.join(', ')} Uhr (${fmtStd(v.raw)} Std.${v.factor ? ` · mit Faktor ${fmtFactor()}: ${fmtStd(v.min)} Std.` : ''})`;
+    const umfang = `${v.parts.join(', ')} Uhr (${fmtStd(v.raw)} Std.${v.ls ? ` · anrechenbar ${fmtStd(v.min)} Std.` : ''})`;
+    const gegen = v.ls ? `${fmtLs(v.ls)} × 40/26 = ${fmtStd(v.ls * LESSON_MIN)} Std.` : '';
+    const bemerkung = v.ls ? [`Gegengerechnet: ${fmtLs(v.ls)} × 40/26 = ${fmtStd(v.ls * LESSON_MIN)} Std.`, `Dauer ${fmtStd(v.raw)} Std. – anrechenbar ${fmtStd(v.min)} Std.`] : [];
     return {
       was: l.name + (v.notes.length ? ' – ' + v.notes.join('; ') : ''),
       wann: `${WD_SHORT[wd(v.date)]}, ${fmtDate(v.date)}`,
-      umfang,
+      umfang, gegen, bemerkung,
       reise: v.labelId === 'schulfahrten' && v.parts.length === 1 ? `Abreise ${v.parts[0].split('–')[0]} Uhr · Ankunft ${v.parts[0].split('–')[1]} Uhr` : '',
       min: v.min,
     };
@@ -1652,9 +1658,10 @@ async function buildVerrechnungPdf({ month, vorgaenge, teacher }) {
     field(`was_${n}`, v.was, row(0), p, { multiline: 'auto' });
     field(`wann_${n}`, v.wann, row(1), p);
     field(`zeitumfang_${n}`, v.umfang, row(2), p, { multiline: 'auto' });
-    field(`gegenzurechnen_${n}`, '', row(3), p);
+    field(`gegenzurechnen_${n}`, v.gegen, row(3), p, { multiline: 'auto' });
     field(`abreise_ankunft_${n}`, v.reise, row(4), p, { multiline: 'auto' });
-    field(`bemerkungen_${n}`, '', L.bemerkung, p, { multiline: true, max: 12 });
+    // eine Zeile je Punktlinie; die übrigen Zeilen bleiben frei zum Ausfüllen
+    L.bemerkungZeilen.forEach((y, k) => field(`bemerkungen_${n}_${k + 1}`, v.bemerkung[k] || '', [L.bemerkung[0], y - 62, L.bemerkung[2], y - 2], p, { max: 11 }));
     const bp = doc.addPage([595.2, PAGE_H]);
     bp.drawPage(back, { x: 0, y: 0, width: 595.2, height: PAGE_H });
   });
@@ -1675,7 +1682,7 @@ function verrechnungSheet() {
   openSheet(`
     <p class="eyebrow">Export</p>
     <h2 id="sheet-title">Verrechnungsstunden (PDF)</h2>
-    <p class="muted small">Füllt das Schulformular aus: eine Vorderseite pro Vorgang, jeweils mit Rückseite. Bemerkungen, gegenzurechnende Zeiten und alle anderen Felder kannst du im PDF noch ändern.</p>
+    <p class="muted small">Füllt das Schulformular aus: eine Vorderseite pro Vorgang, jeweils mit Rückseite. Gegengerechnete Schulstunden stehen bei „Ggf. gegenzurechnende Zeiten“ und unter „Bemerkungen“. Alle Felder lassen sich im PDF noch ändern.</p>
     <div class="grid2">
       <label class="f" for="x-month">Monat<input type="month" id="x-month" value="${month}"></label>
       <label class="f" for="x-teacher">Lehrkraft<input type="text" id="x-teacher" value="${esc(S.teacher || '')}" placeholder="Vor- und Nachname" autocomplete="name"></label>
@@ -1688,13 +1695,11 @@ function verrechnungSheet() {
       <div class="seg">
         <button type="button" data-s="grp" data-v="single" aria-pressed="${group === 'single'}">Jeder Eintrag</button>
         <button type="button" data-s="grp" data-v="day" aria-pressed="${group === 'day'}">Pro Tag & Label</button></div></div>
-    <label class="switch" for="x-factor"><span><b>Faktor ${fmtFactor()} angeben</b><br><span class="muted small">Bei Einträgen mit gesetztem Faktor-Haken</span></span>
-      <input type="checkbox" id="x-factor" ${prefs.factor === false ? '' : 'checked'}></label>
     <div class="banner info" id="x-sum"></div>
     <div class="sheet-actions"><button class="btn" data-s="cancel">Abbrechen</button><button class="btn primary" data-s="go" id="x-go">PDF erstellen</button></div>`, (b) => {
     const current = () => {
       const m = $('#x-month', b).value || month;
-      return { month: m, vorgaenge: verrechnungVorgaenge(m, [...sel], group, $('#x-factor', b).checked) };
+      return { month: m, vorgaenge: verrechnungVorgaenge(m, [...sel], group) };
     };
     const upd = () => {
       if (ready) { ready = null; $('#x-go', b).dataset.s = 'go'; $('#x-go', b).textContent = 'PDF erstellen'; }
@@ -1722,7 +1727,7 @@ function verrechnungSheet() {
         if (!vorgaenge.length) return;
         const teacher = $('#x-teacher', b).value.trim();
         if (teacher !== (S.teacher || '')) S.teacher = teacher;
-        S.exportPrefs = { labels: [...sel], group, factor: $('#x-factor', b).checked };
+        S.exportPrefs = { labels: [...sel], group };
         save();
         const btn = $('#x-go', b); btn.disabled = true; btn.textContent = 'Erstelle PDF …';
         try {
@@ -1772,9 +1777,9 @@ async function copyText(text, what) {
 function backupJson() { return JSON.stringify({ app: 'lehrkraft-zeiterfassung', exported: new Date().toISOString(), data: { ...S, running: S.running } }, null, 1); }
 function csvFor(list) {
   const q = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Datum', 'Wochentag', 'Beginn', 'Ende', 'Dauer (h)', 'Faktor', 'Angerechnet (h)', 'Angerechnet (h:mm)', 'Label', 'Notiz', 'Quelle'].join(';')];
+  const rows = [['Datum', 'Wochentag', 'Beginn', 'Ende', 'Dauer (h)', 'Gegengerechnete Schulstunden', 'Abzug (h)', 'Angerechnet (h)', 'Angerechnet (h:mm)', 'Label', 'Notiz', 'Quelle'].join(';')];
   for (const e of list.slice().sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))) {
-    rows.push([fmtDate(e.date), WD_SHORT[wd(e.date)], e.start, e.end, fmtDec(dur(e), 2), e.f ? fmtFactor() : '1', fmtDec(cnt(e), 2), fmtDur(cnt(e)).replace(' h', ''), q(labelById(e.labelId).name), q(e.note),
+    rows.push([fmtDate(e.date), WD_SHORT[wd(e.date)], e.start, e.end, fmtDec(dur(e), 2), +e.ls > 0 ? fmtNum(e.ls) : '', +e.ls > 0 ? fmtDec(lessonMin(e), 2) : '', fmtDec(cnt(e), 2), fmtDur(cnt(e)).replace(' h', ''), q(labelById(e.labelId).name), q(e.note),
       e.source === 'plan' ? 'Stundenplan' : e.source === 'timer' ? 'Timer' : 'manuell'].join(';'));
   }
   return '﻿' + rows.join('\r\n');
@@ -1825,8 +1830,7 @@ const actions = {
     const t = ui.startDirty ? ($('#t-start').value || hm(now)) : hm(now);
     // Liegt die eingestellte Zeit nach „jetzt“ und ist es früh am Morgen, war vermutlich gestern Abend gemeint.
     if (ui.startDirty && toMin(t) > nowMin() && nowMin() < 360) date = addDays(date, -1);
-    S.running = { start: `${date}T${t}`, labelId: ui.timerLabel, note: ($('#t-note')?.value || '').trim(), f: ui.timerF };
-    ui.timerF = false;
+    S.running = { start: `${date}T${t}`, labelId: ui.timerLabel, note: ($('#t-note')?.value || '').trim() };
     S.lastLabel = ui.timerLabel;
     ui.startDirty = false; ui.endDirty = false;
     save(); render();
@@ -1835,7 +1839,7 @@ const actions = {
     const run = S.running; if (!run) return;
     const [date, start] = run.start.split('T');
     const end = ui.endDirty ? ($('#t-end').value || hm(new Date())) : hm(new Date());
-    const e = { id: uid(), date, start, end, labelId: run.labelId, note: run.note || '', source: 'timer', f: !!run.f };
+    const e = { id: uid(), date, start, end, labelId: run.labelId, note: run.note || '', source: 'timer' };
     const startMs = new Date(run.start).getTime();
     if (dur(e) === 0) return toast('Ende ist gleich Beginn – nichts gespeichert.');
     if (Date.now() - startMs > 26 * 3600e3) toast('Hinweis: Der Timer lief über einen Tag. Bitte Eintrag prüfen.');
@@ -1914,13 +1918,6 @@ document.addEventListener('change', (e) => {
     S.running.start = `${date}T${t.value}`; save(); tick(); return;
   }
   if (!c) return;
-  if (c === 'timerF') { ui.timerF = t.checked; return; }
-  if (c === 'runF' && S.running) { S.running.f = t.checked; save(); return; }
-  if (c === 'factor') {
-    const v = parseFloat(String(t.value).replace(',', '.'));
-    if (v > 0 && v < 10) { S.factor = Math.round(v * 100) / 100; save(); render(); } else { toast('Bitte einen Faktor zwischen 0 und 10 eingeben.'); render(); }
-    return;
-  }
   if (c === 'clientId') { SY.clientId = t.value.trim(); saveSync(); render(); return; }
   if (c === 'planAuto') {
     S.plan.auto = t.checked;

@@ -3,6 +3,8 @@
 Web-App (PWA) für Lehrkräfte zum Erfassen der Arbeitszeit auf dem Handy.
 Adresse nach dem Veröffentlichen: **https://cerebros-cyber.github.io/Zeiterfassung/**
 
+Anleitung zum Ausdrucken: **https://cerebros-cyber.github.io/Zeiterfassung/Anleitung.pdf**
+
 ## Funktionen
 
 - **Zeiten erfassen**: direkt auf „Heute“ oder nachträglich – Datum, Beginn und Ende **in Viertelstunden** (oder per Umschalter **nur eine Dauer** ohne Uhrzeit), Label, Notiz. Ein Kommen/Gehen-Timer gibt es nicht mehr. Optional **gegenzurechnende Schulstunden**: jede zählt 40/26 Zeitstunden und wird von der Dauer abgezogen (Ergebnis nie unter 0).

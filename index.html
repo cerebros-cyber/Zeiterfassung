@@ -815,11 +815,24 @@ function qset(id, val, root = document) {
 
 /* ----- Formular für einen Eintrag (auf „Heute“ und im Bearbeiten-Fenster) ----- */
 const parseLs = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return n > 0 ? Math.round(n * 100) / 100 : (n < 0 ? -1 : 0); };
+/** Block-Auswahl im Eintragsformular, mit „+ Neuer Block“ zum Anlegen direkt beim Erfassen. */
 function blockSelect(id, cur) {
   const list = S.blocks.slice().sort((a, b) => Number(isPrinted(a)) - Number(isPrinted(b)) || (a.from || '').localeCompare(b.from || ''));
-  if (!list.length) return '';
-  return `<label class="f" for="${id}"><span>Block <span class="muted">(optional – wird separat ausgewertet)</span></span>
-    <select id="${id}"><option value="">– kein Block –</option>${list.map((b) => `<option value="${esc(b.id)}" ${b.id === cur ? 'selected' : ''}>${esc(b.name)} · ${blockRange(b)}${isPrinted(b) ? ' (bereits gedruckt)' : ''}</option>`).join('')}</select></label>`;
+  const head = `<span>Block <span class="muted">(optional – wird separat ausgewertet)</span></span>`;
+  return `<div class="stack" id="${id}-wrap" style="gap:6px">
+    ${list.length ? `<label class="f" for="${id}">${head}
+      <select id="${id}"><option value="">– kein Block –</option>${list.map((b) => `<option value="${esc(b.id)}" ${b.id === cur ? 'selected' : ''}>${esc(b.name)} · ${blockRange(b)}${isPrinted(b) ? ' (bereits gedruckt)' : ''}</option>`).join('')}</select></label>`
+      : `<span class="tf-label">${head}</span>`}
+    <button type="button" class="linkbtn small" data-s="newBlock" style="justify-self:start">+ Neuer Block</button>
+    <div class="card stack" id="${id}-new" hidden>
+      <label class="f" for="${id}-name">Bezeichnung des Blocks<input type="text" id="${id}-name" placeholder="z. B. Schulfahrt 9b, Abiturkorrekturen" autocomplete="off"></label>
+      <div class="grid2">
+        <label class="f" for="${id}-from">Von<input type="date" id="${id}-from"></label>
+        <label class="f" for="${id}-to">Bis<input type="date" id="${id}-to"></label></div>
+      <p class="muted small">Weitere Einträge, zusätzliche Schulstunden und Druck später unter „Blöcke“.</p>
+      <div class="grid2"><button type="button" class="btn sm" data-s="newBlockCancel">Abbrechen</button>
+        <button type="button" class="btn sm primary" data-s="newBlockSave">Block anlegen</button></div>
+    </div></div>`;
 }
 function entryFormHtml(e, p, withAdd = false) {
   return `
@@ -886,6 +899,27 @@ function wireEntryForm(root, e, p, onAct, onEdit) {
       $(`#${p}-times`, root).hidden = e.mode === 'dur';
       $(`#${p}-dminwrap`, root).hidden = e.mode !== 'dur';
       upd();
+    } else if (act === 'newBlock' || act === 'newBlockCancel') {
+      const pn = $(`#${p}-block-new`, root), d = $(`#${p}-date`, root).value || today();
+      pn.hidden = act === 'newBlockCancel';
+      a.closest(`#${p}-block-wrap`).querySelector('[data-s="newBlock"]').hidden = !pn.hidden;
+      if (!pn.hidden) {
+        $(`#${p}-block-name`, root).value = '';
+        $(`#${p}-block-from`, root).value = d; $(`#${p}-block-to`, root).value = d;
+        $(`#${p}-block-name`, root).focus();
+      }
+    } else if (act === 'newBlockSave') {
+      const name = $(`#${p}-block-name`, root).value.trim();
+      let f = $(`#${p}-block-from`, root).value, to = $(`#${p}-block-to`, root).value || f;
+      if (!name) { toast('Bitte eine Bezeichnung für den Block eingeben.'); return; }
+      if (!f) { toast('Bitte einen Zeitraum für den Block angeben.'); return; }
+      if (f > to) [f, to] = [to, f];
+      const b = { id: 'b-' + uid(), name, from: f, to, note: '', ls: 0, printed: [] };
+      S.blocks.push(b); save();
+      e.blockId = b.id;
+      $(`#${p}-block-wrap`, root).outerHTML = blockSelect(`${p}-block`, b.id);
+      upd();
+      toast(`Block „${name}“ angelegt und ausgewählt`);
     } else onAct(act, a);
   };
 }

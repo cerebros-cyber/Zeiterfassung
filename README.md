@@ -28,7 +28,7 @@ Anleitung zum Ausdrucken: **https://cerebros-cyber.github.io/Zeiterfassung/Anlei
    Die Knöpfe 15 min … 3 h setzen die Dauer mit einem Tipp. Die App merkt sich deine Wahl für den nächsten Eintrag.
 3. **Label** antippen. Fehlt eins, über „+ Label“ anlegen.
 4. Falls an dem Tag Unterricht ausgefallen ist, der gegengerechnet wird: **Gegenzurechnende Schulstunden** eintragen. Die App zeigt dir sofort die Rechnung, z. B. „6:00 h − 2 Schulstunden × 40/26 (185 min, abgerundet 3:00 h) = angerechnet 3:00 h“.
-5. Optional einem **Block** zuordnen und eine **Notiz** schreiben, dann **Speichern**. Mit „Rückgängig“ im Hinweis unten lässt sich das sofort zurücknehmen.
+5. Optional einem **Block** zuordnen – fehlt er noch, über **„+ Neuer Block“** direkt hier anlegen (Bezeichnung, Zeitraum) – und eine **Notiz** schreiben, dann **Speichern**. Mit „Rückgängig“ im Hinweis unten lässt sich das sofort zurücknehmen.
 
 Für andere Tage: unter **„Einträge“** beim jeweiligen Tag auf **+** tippen. Einen Eintrag antippen, um ihn zu ändern oder zu löschen.
 
@@ -47,7 +47,7 @@ Für alles, was sich über mehrere Tage erstreckt und gesondert abgerechnet wird
 
 1. Unten im Menü **„Blöcke“** → **„Neuer Block“**.
 2. **Bezeichnung** und **Zeitraum** eingeben. Darunter erscheinen alle Einträge aus dem Zeitraum: anhaken, was zum Block gehört („Alle“ / „Keine“ hilft).
-3. Neue Zeiten direkt im Block über **„Zeit im Block eintragen“** erfassen, oder beim normalen Erfassen unter „Block“ auswählen.
+3. Neue Zeiten direkt im Block über **„Zeit im Block eintragen“** erfassen, oder beim normalen Erfassen unter „Block“ auswählen bzw. dort mit „+ Neuer Block“ gleich anlegen.
 4. Optional **zusätzlich gegenzurechnende Schulstunden** für den ganzen Block eintragen (Abzug wird abgerundet). Der Kasten zeigt Summe, Abzug und das, was angerechnet wird.
 5. **Speichern.** Der Block steht jetzt unter **„Offen“**.
 

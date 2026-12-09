@@ -305,8 +305,9 @@ details[open].card summary::after { content: "▴"; }
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
 }
-.nav-in { max-width: 600px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--nav-h); }
-.nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: .72rem; font-weight: 700; color: var(--fg-3); padding: 0; position: relative; }
+.nav-in { max-width: 600px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: var(--nav-h); }
+.nav button { border: 0; background: none; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: .68rem; font-weight: 700; color: var(--fg-3); padding: 0; position: relative; min-width: 0; }
+.nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav button svg { width: 24px; height: 24px; }
 .nav button[aria-current="page"] { color: var(--accent); }
 .nav button .live { position: absolute; top: 9px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
@@ -465,6 +466,7 @@ const ICON = {
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
   plan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 13h3M8 17h3M14 13h2"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  blocks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
@@ -737,17 +739,18 @@ function undoCreate(ids) {
 const ui = {
   tab: 'heute',
   draft: null, draftDirty: false,   // Formular „Zeit erfassen“ auf „Heute“
-  weekOff: 0,
+  entMode: 'week', weekOff: 0, monthOff: 0,   // Einträge: Woche oder Monat
   planDay: Math.min(Math.max(wd(today()), 1), 5),
   rep: { mode: 'week', off: 0, from: '', to: '', labels: null, sel: -1 },
 };
 try { const t = localStorage.getItem(STORE_KEY + '-tab'); if (t) ui.tab = t; } catch (e) { /* egal */ }
-if (location.hash && ['heute', 'eintraege', 'plan', 'auswertung', 'mehr'].includes(location.hash.slice(1))) ui.tab = location.hash.slice(1);
+try { if (localStorage.getItem(STORE_KEY + '-entmode') === 'month') ui.entMode = 'month'; } catch (e) { /* egal */ }
+if (location.hash && ['heute', 'eintraege', 'plan', 'auswertung', 'bloecke', 'mehr'].includes(location.hash.slice(1))) ui.tab = location.hash.slice(1);
 
 /* ---------- Rendering ---------- */
 const TABS = [
-  ['heute', 'Heute', ICON.today], ['eintraege', 'Einträge', ICON.list], ['plan', 'Stundenplan', ICON.plan],
-  ['auswertung', 'Auswertung', ICON.chart], ['mehr', 'Mehr', ICON.more],
+  ['heute', 'Heute', ICON.today], ['eintraege', 'Einträge', ICON.list], ['plan', 'Plan', ICON.plan],
+  ['auswertung', 'Auswertung', ICON.chart], ['bloecke', 'Blöcke', ICON.blocks], ['mehr', 'Mehr', ICON.more],
 ];
 function renderNav() {
   $('#nav').innerHTML = TABS.map(([id, name, icon]) => `
@@ -758,7 +761,7 @@ function render() {
   renderNav();
   renderSyncPill();
   const v = $('#view');
-  const fn = { heute: viewHeute, eintraege: viewEintraege, plan: viewPlan, auswertung: viewAuswertung, mehr: viewMehr }[ui.tab] || viewHeute;
+  const fn = { heute: viewHeute, eintraege: viewEintraege, plan: viewPlan, auswertung: viewAuswertung, bloecke: viewBloecke, mehr: viewMehr }[ui.tab] || viewHeute;
   v.innerHTML = fn();
   if (ui.tab === 'heute') wireHeute();
   if (ui.tab === 'auswertung') bindChart();
@@ -979,14 +982,24 @@ function wireHeute() {
 
 /* ----- Einträge ----- */
 function viewEintraege() {
-  const mon = addDays(monday(today()), ui.weekOff * 7);
-  const sun = addDays(mon, 6);
-  const week = S.entries.filter((e) => e.date >= mon && e.date <= sun);
+  const isMonth = ui.entMode === 'month';
+  let from, to, navMid, prevLbl, nextLbl, off;
+  if (isMonth) {
+    const d = pd(today());
+    const f = new Date(d.getFullYear(), d.getMonth() + ui.monthOff, 1);
+    from = iso(f); to = iso(new Date(f.getFullYear(), f.getMonth() + 1, 0));
+    navMid = `<b>${MONTHS[f.getMonth()]} ${f.getFullYear()}</b><span class="muted small num">${fmtDateShort(from)} – ${fmtDate(to)}</span>`;
+    prevLbl = 'Voriger Monat'; nextLbl = 'Nächster Monat'; off = ui.monthOff;
+  } else {
+    from = addDays(monday(today()), ui.weekOff * 7); to = addDays(from, 6);
+    navMid = `<b>KW ${isoWeek(from)}</b><span class="muted small num">${fmtDateShort(from)} – ${fmtDate(to)}</span>`;
+    prevLbl = 'Vorige Woche'; nextLbl = 'Nächste Woche'; off = ui.weekOff;
+  }
+  const inRange = S.entries.filter((e) => e.date >= from && e.date <= to);
   let days = '';
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(mon, i);
+  for (let d = from; d <= to; d = addDays(d, 1)) {
     const list = entriesOn(d);
-    if (i >= 5 && !list.length) continue;
+    if (wd(d) >= 6 && !list.length) continue;
     days += `<section class="day ${d === today() ? 'today' : ''}">
       <div class="day-head"><h3><span>${WD_SHORT[wd(d)]} ${fmtDateShort(d)}</span>${freeReason(d) ? `<span class="pill free">${esc(freeReason(d))}</span>` : ''}</h3>
         <div class="row"><span class="num muted small">${list.length ? fmtDur(sumMin(list)) : ''}</span>
@@ -995,18 +1008,21 @@ function viewEintraege() {
     </section>`;
   }
   return `
-    <header class="top"><div><p class="eyebrow">Einträge</p><h1>Woche</h1></div>
-      <div class="row">${S.slots.length ? `<button class="btn sm" data-a="fillWeek" data-from="${mon}" data-to="${sun}">${ICON.cal} Stundenplan eintragen</button>` : ''}
-        <button class="btn sm" data-a="bulkDelete" data-from="${mon}" data-to="${sun}">${ICON.trash} Löschen …</button></div></header>
-    <div class="weeknav">
-      <button class="iconbtn" data-a="week" data-d="-1" aria-label="Vorige Woche">${ICON.left}</button>
-      <div class="mid"><b>KW ${isoWeek(mon)}</b><span class="muted small num">${fmtDateShort(mon)} – ${fmtDate(sun)}</span></div>
-      <button class="iconbtn" data-a="week" data-d="1" aria-label="Nächste Woche">${ICON.right}</button>
+    <header class="top"><div><p class="eyebrow">Einträge</p><h1>${isMonth ? 'Monat' : 'Woche'}</h1></div>
+      <div class="row">${S.slots.length ? `<button class="btn sm" data-a="fillWeek" data-from="${from}" data-to="${to}">${ICON.cal} Stundenplan eintragen</button>` : ''}
+        <button class="btn sm" data-a="bulkDelete" data-from="${from}" data-to="${to}">${ICON.trash} Löschen …</button></div></header>
+    <div class="seg" role="group" aria-label="Ansicht">
+      ${[['week', 'Woche'], ['month', 'Monat']].map(([m, n]) => `<button type="button" data-a="entMode" data-m="${m}" aria-pressed="${ui.entMode === m}">${n}</button>`).join('')}
     </div>
-    ${ui.weekOff !== 0 ? '<button class="linkbtn" data-a="week" data-d="0">Zur aktuellen Woche</button>' : ''}
+    <div class="weeknav">
+      <button class="iconbtn" data-a="week" data-d="-1" aria-label="${prevLbl}">${ICON.left}</button>
+      <div class="mid">${navMid}</div>
+      <button class="iconbtn" data-a="week" data-d="1" aria-label="${nextLbl}">${ICON.right}</button>
+    </div>
+    ${off !== 0 ? `<button class="linkbtn" data-a="week" data-d="0">${isMonth ? 'Zum aktuellen Monat' : 'Zur aktuellen Woche'}</button>` : ''}
     <div class="stats">
-      <div class="stat"><span class="eyebrow">Summe</span><b>${fmtDur(sumMin(week))}</b><span class="muted small">${fmtDec(sumMin(week))} Stunden</span></div>
-      <div class="stat"><span class="eyebrow">Einträge</span><b>${week.length}</b><span class="muted small">${week.filter((e) => e.source === 'plan').length} aus dem Stundenplan</span></div>
+      <div class="stat"><span class="eyebrow">Summe</span><b>${fmtDur(sumMin(inRange))}</b><span class="muted small">${fmtDec(sumMin(inRange))} Stunden</span></div>
+      <div class="stat"><span class="eyebrow">Einträge</span><b>${inRange.length}</b><span class="muted small">${inRange.filter((e) => e.source === 'plan').length} aus dem Stundenplan</span></div>
     </div>
     ${days}`;
 }
@@ -1096,9 +1112,8 @@ let chartData = null;
 function viewAuswertung() {
   const r = ui.rep;
   const segHtml = `<div class="seg" role="group" aria-label="Zeitraum">
-      ${[['week', 'Woche'], ['month', 'Monat'], ['year', 'Schuljahr'], ['custom', 'Frei'], ['blocks', 'Blöcke']].map(([m, n]) => `<button type="button" data-a="repMode" data-m="${m}" aria-pressed="${r.mode === m}">${n}</button>`).join('')}
+      ${[['week', 'Woche'], ['month', 'Monat'], ['year', 'Schuljahr'], ['custom', 'Frei']].map(([m, n]) => `<button type="button" data-a="repMode" data-m="${m}" aria-pressed="${r.mode === m}">${n}</button>`).join('')}
     </div>`;
-  if (r.mode === 'blocks') return `<header class="top"><div><p class="eyebrow">Auswertung</p><h1>Blöcke</h1></div></header>${segHtml}${viewBlocks()}`;
   const [from, to, title] = repRange();
   const usedIds = new Set(S.entries.map((e) => e.labelId));
   const allLabels = sortLabels(S.labels.filter((l) => !l.hidden || usedIds.has(l.id))).all;
@@ -1178,7 +1193,23 @@ function viewAuswertung() {
     <div class="grid2">
       <button class="btn" data-a="csv">CSV exportieren</button>
       <button class="btn" data-a="csvCopy">CSV kopieren</button>
-    </div>`;
+    </div>
+    ${list.length ? `<section class="section">
+      <div class="section-head"><h2>Einträge</h2><span class="muted small num">${list.length} · ${fmtDur(total)}</span></div>
+      ${entryDays(list)}
+    </section>` : ''}`;
+}
+/** Einträge nach Tag gruppiert (neueste Tage zuerst), Einträge zum Bearbeiten antippbar. */
+function entryDays(list) {
+  const by = new Map();
+  [...list].sort((a, b) => (b.date.localeCompare(a.date)) || a.start.localeCompare(b.start)).forEach((e) => {
+    if (!by.has(e.date)) by.set(e.date, []);
+    by.get(e.date).push(e);
+  });
+  return [...by].map(([d, items]) => `<section class="day ${d === today() ? 'today' : ''}">
+      <div class="day-head"><h3><span>${WD_SHORT[wd(d)]} ${fmtDate(d)}</span></h3><span class="num muted small">${fmtDur(sumMin(items))}</span></div>
+      <div class="list">${items.map((e) => entryRow(e)).join('')}</div>
+    </section>`).join('');
 }
 function bindChart() {
   const ch = $('#chart'); if (!ch || !chartData) return;
@@ -1230,6 +1261,9 @@ function blockItem(b) {
     <span class="meta"><span class="lbl"><span>${esc(b.name)}</span></span>
       <span class="note">${blockRange(b)} · ${c.list.length} ${c.list.length === 1 ? 'Eintrag' : 'Einträge'}${c.ded ? ` · Abzug ${fmtDur(c.ded)}` : ''}</span></span>
     <span class="dur">${fmtDur(c.net)}${last ? `<span class="pill ok">gedruckt ${fmtStamp(last)}${b.printed.length > 1 ? ` (${b.printed.length}×)` : ''}</span>` : '<span class="pill free">offen</span>'}</span></button>`;
+}
+function viewBloecke() {
+  return `<header class="top"><div><p class="eyebrow">Zeiträume</p><h1>Blöcke</h1></div></header>${viewBlocks()}`;
 }
 function viewBlocks() {
   const open = S.blocks.filter((b) => !isPrinted(b)).sort((a, b) => (a.from || '').localeCompare(b.from || ''));
@@ -2018,7 +2052,7 @@ function verrechnungSheet() {
       const n = vorgaenge.length;
       const sl = new Set(sel);
       const inBl = S.entries.filter((e) => e.date.slice(0, 7) === m && sl.has(e.labelId) && inBlock(e));
-      const blNote = inBl.length ? `<span class="small">Nicht enthalten: ${inBl.length} ${inBl.length === 1 ? 'Eintrag' : 'Einträge'} in Blöcken (${fmtDur(sumMin(inBl))}) – die druckst du unter Auswertung → Blöcke.</span>` : '';
+      const blNote = inBl.length ? `<span class="small">Nicht enthalten: ${inBl.length} ${inBl.length === 1 ? 'Eintrag' : 'Einträge'} in Blöcken (${fmtDur(sumMin(inBl))}) – die druckst du unter „Blöcke“.</span>` : '';
       $('#x-sum', b).innerHTML = (n
         ? `<span><b>${n} ${n === 1 ? 'Vorgang' : 'Vorgänge'}</b> · ${fmtStd(vorgaenge.reduce((a, v) => a + v.min, 0))} Std. im ${MONTHS[mm - 1]} ${yy}</span>
            <span class="small">${2 * n} Seiten (${n}× Vorderseite mit Rückseite) – zum beidseitigen Drucken.</span>`
@@ -2191,7 +2225,11 @@ const actions = {
   printBlocks: () => blockPdfSheet(),
   newEntry: (a) => entrySheet(null, a.dataset.date),
   editEntry: (a) => entrySheet(S.entries.find((e) => e.id === a.dataset.id)),
-  week: (a) => { const d = +a.dataset.d; ui.weekOff = d === 0 ? 0 : ui.weekOff + d; render(); },
+  week: (a) => {
+    const d = +a.dataset.d, k = ui.entMode === 'month' ? 'monthOff' : 'weekOff';
+    ui[k] = d === 0 ? 0 : ui[k] + d; render();
+  },
+  entMode: (a) => { ui.entMode = a.dataset.m; try { localStorage.setItem(STORE_KEY + '-entmode', ui.entMode); } catch (e) { /* egal */ } render(); },
   fillWeek: (a) => fillSheet(a.dataset.from, a.dataset.to),
   fillRange: () => fillSheet(),
   bulkDelete: (a) => bulkDeleteSheet(a.dataset.from, a.dataset.to),
